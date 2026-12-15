@@ -1,0 +1,50 @@
+# Part 1 context
+
+The target is an HP ProDesk 600 G1 TWR with an i5-4570 and 8 GB of RAM. It runs Ubuntu and already hosts Jellyfin, Stremio, and Nextcloud in Docker. The intended gate deployment is a separate headless Compose service. The camera and ESP32 models are undecided. The driveway is quiet, with a few unrelated cars passing per week.
+
+## What this implementation does
+
+- Python uses PyAV/FFmpeg to read a paced video file or a persistent generic RTSP stream. Both use a replaceable latest frame. The RTSP reader uses TCP and clears its latest frame at disconnect. Stream URLs come from an environment variable and application errors redact the input.
+- FastALPR runs locally through ONNX Runtime on the CPU with the 384-input plate detector and CCT-XS v2 OCR. The 256 detector can be selected for comparison. The first real recognizer run retrieves the pretrained weights if they are missing.
+- Default behavior is direct recognition on a configured driveway crop at up to 5 samples per second. Motion mode uses downscaled OpenCV MOG2 with a timed recognition burst. An optional motion crop can extend ahead of the plate-reading zone. Once an approach fires, the pipeline continues checking for clearance even if motion stops.
+- SQLite stores an enabled allowlist. The decision code requires three distinct frames and exact normalized agreement within two seconds. The default OCR confidence threshold is 0.8 per character when the model returns per-character scores. Decisions emit a unique, expiring simulated request and log `would_open`. The service never sends a gate command.
+- Preview and recordings are unnecessary for running it. JSON logs include decisions, optional frame timing, and a CPU summary. Plate text is omitted from runtime events. Allowlist administration displays plate text when requested.
+
+## Run a local replay
+
+Use Python 3.11 or newer with the project installed in an isolated environment. These commands are examples for the future ProDesk benchmark. Use your own clip and enter the test plate locally.
+
+```sh
+python -m pip install .
+ai-car-gate add 'WX 12345'
+ai-car-gate list
+ai-car-gate run --file clips/gate-5fps.mp4 --crop 0.20,0.35,0.85,0.95 --trace-frames
+ai-car-gate run --file clips/gate-5fps.mp4 --crop 0.20,0.35,0.85,0.95 --mode motion
+ai-car-gate disable 'WX 12345'
+python -m unittest discover -s tests -v
+```
+
+Crop coordinates are left, top, right, and bottom as fractions of the image. Replay defaults to the full frame. RTSP requires an explicit crop. Replay-only `--scripted-reads` accepts a JSON object keyed by 1-based decoded frame numbers. Values are arrays of plate strings or nulls for detected but unreadable plates. This tests gate decisions without downloading models. Use the real recognizer for performance measurements.
+
+For a generic RTSP test, set `GATE_RTSP_URL` privately and use `ai-car-gate run --rtsp --crop …`. For Docker, set `GATE_CROP` as well, then use `docker compose up --build gate`. Compose publishes no ports and stores the allowlist and model cache in named volumes. To administer the same allowlist, use `docker compose run --rm gate add 'WX 12345'`. For Docker-based replay, bind-mount the clip directory read-only and override the service command with `run --file /clips/gate-5fps.mp4` and the desired crop. Keep any local environment file and private footage out of Git.
+
+## Benchmark without buying hardware
+
+1. Use a phone or existing clips. Include an empty stretch, pedestrians, a passing authorized car, a turning authorized car, and an unauthorized car. Note the clip timestamp where each plate first becomes readable. Prepare 5 and 10 FPS H.264 files at the same resolution, using the same source clip and comparable encoding settings. Time those files at normal speed.
+2. Record the ProDesk baseline with the gate stopped, once under its usual load and once during a confirmed Jellyfin transcode. Repeat the same playback for each trial. On Ubuntu, use `vmstat 1` for total host CPU, memory pressure, and swap activity, and `free -m` for available RAM. If running in Docker, sample `docker stats` for per-container CPU and memory. One fully used core is 25% of the four-core host.
+3. Replay at 5 FPS in direct mode, then repeat with `--mode motion`. Repeat at 10 source FPS with the recognition sample limit held at five to isolate decode cost. Raise recognition sampling to 10 in a separate run if the plate is readable only briefly. Use the same crop in each comparison. If testing the smaller detector, compare it on the same footage with the same recognition rate.
+4. Save JSON stdout only if needed for the comparison. The final `summary` includes process CPU seconds divided by elapsed wall time in `average_cpu_cores`, skipped frames, inferences, and simulated requests. It excludes model startup. Use `--trace-frames` in diagnostic runs. Compare `would_open.source_time` to the first readable timestamp on the same clip timeline and check the per-frame timings for processing delay. Measure empty intervals and arrivals separately or use separate clips for each. Check misses and false positives alongside CPU usage and whether Jellyfin stutters.
+5. If a second LAN device is available, serve the same clip as RTSP from that device and use the live reader on the ProDesk. Test interruption and recovery. File replay covers local compute. Camera startup, actual end-to-end video delay, and night exposure remain Part 3 checks.
+
+**Keep direct recognition** if playback stays smooth and the app makes timely decisions with sufficient headroom. **Enable motion mode** if idle inference competes with transcoding or causes skipped or late arrivals, provided replay shows motion mode still catches slow approaches. If decoding is the bottleneck, reduce the camera output rate while preserving enough readable frames or test Intel hardware-assisted H.264 decoding. A car detector is only worth adding if framing and approach tests still show nuisance or ambiguous decisions.
+
+## Verification at this checkpoint
+
+The Windows workspace tests cover paced H.264 replay, exact matches, repeated frames, ambiguous detections, low confidence, disabled plates, and preserving the opening latch across a simulated disconnect. The real FastALPR models ran on ONNX CPU and produced one simulated opening per synthetic 1080p clip in four smoke runs across 5 and 10 source FPS and both recognition modes. A separate static-then-motion replay with scripted reads verified that idle frames bypass inference and the simulated decision still fires. These runs establish integration on the development machine. The Ubuntu ProDesk benchmark, Docker execution, and RTSP test remain to be run on the target setup.
+
+## Boundaries for Parts 2 and 3
+
+- The ESP32 request contract will need authenticated transport and durable replay protection before live use. A remote that cycles through gate states requires fresh, independent fully closed feedback. The existing gate controller retains its safety functions.
+- Clearance is currently inferred from sustained frames with no detected plate. A stationary plate obscured long enough could appear to leave. Validate this on real footage and add tracking or gate-state linkage before live use if the replay exposes it. A stream loss itself preserves an already-fired latch in memory. A process restart clears it.
+- Frame freshness here measures time since decoding on the server. RTSP media timestamps alone do not establish wall-clock capture time. Test camera buffering end to end once the camera is chosen.
+- The later remote is [fabjoncela/ai-car-gate-cam](https://github.com/fabjoncela/ai-car-gate-cam). This checkpoint uses local Git commits.
