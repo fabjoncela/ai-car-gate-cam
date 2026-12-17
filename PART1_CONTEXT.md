@@ -81,3 +81,26 @@ The RTSP reader reports health based on frames that decoded and reached the loca
 - Tune `GATE_CAMERA_OUTAGE_AFTER` or `GATE_CAMERA_HEALTH_INTERVAL` in Compose, or use `--camera-outage-after` and `--camera-health-interval` for a direct run.
 
 A healthy stream means the server received usable decoded frames. It does not establish when the camera captured them, detect a camera sending a repeated image, verify recognition, or prove that a gate path is clear. These health events do not include the RTSP URL, video, or plate data.
+
+## Planned phone dashboard and manual gate controls
+
+**Status: plan only.** The current service reports camera health and simulates gate decisions. No live gate commands, web listener, or external route are part of this change.
+
+### Phone screen
+
+- Put verified gate position first: **Closed**, **Open**, **Opening**, **Closing**, or **Unknown / offline**. Read position and motion from the gate controller or independent feedback. Do not infer them from a camera, the last request, or elapsed time.
+- Show controller connection and safety status separately from RTSP health. Use the existing health snapshot to show frame age, outages, and recovery. Mark stale readings clearly.
+- Show two large buttons: **Open gate** and **Close gate**. In the first release they are simulated only. For live use, offer one explicit command, with the other disabled as appropriate. Confirm a close request separately. Disable movement requests when gate state or the required safeguards cannot be verified, and don't let repeated taps queue more commands.
+- Show **Request sent**, **Accepted**, and **Position confirmed** as separate outcomes. If the response is uncertain, check the controller again instead of automatically resending.
+
+### Access and safety
+
+- Run as a separate loopback web service on the ProDesk. Prefer [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) for the owner's phone, including on cellular with Tailscale enabled. [Funnel](https://tailscale.com/docs/features/tailscale-funnel) is public. If browser-only access is required later, use a separate HTTPS endpoint with owner-only authentication, multi-factor sign-in, expiring sessions, and server-side checks on every action before it can handle a live command. Never expose a direct relay, controller API, or camera URL.
+- Use distinct, manufacturer-supported **open** and **close** commands and fresh controller feedback. A single toggle input is not a safe substitute. Start with open-only after supervised verification; keep close disabled unless a qualified gate installer confirms this particular installation is safe and supported for unattended remote closing. The controller's independent obstruction and entrapment protection must handle stopping/reversal and faults, even if the web service, camera, or network fails. A healthy camera or an image that looks clear cannot authorize closing. If a required view or feedback is stale, block the request. Keep the site's existing local stop and manual operation available. See [powered-gate safety guidance](https://www.hse.gov.uk/work-equipment-machinery/powered-gates/safety.htm).
+
+### What to build next
+
+1. **Read-only dashboard:** controller state when available, last good camera frame, and outage/recovery history. No live video or plate records on a public endpoint.
+2. **Simulated controls:** test blocked/unknown state, dropped connection, double taps, expired requests, and authorization. Show why a button is disabled.
+3. **Supervised rollout:** have the installer verify the interface, state feedback, protective devices, and behavior during faults. Validate opening first. If safe unattended closing cannot be established, leave **Close gate** local-only.
+4. **Useful additions:** a short action log (who requested what, when, and the outcome), a local maintenance switch that disables remote actions, and an optional notification when the camera goes offline or the gate stays open longer than expected. A gate-left-open alert is not an automatic close command.
