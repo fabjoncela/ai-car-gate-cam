@@ -17,10 +17,11 @@ class Frame:
 class Video:
     """Decode in a worker and publish a single, replaceable frame."""
 
-    def __init__(self, source: Path | str, *, notice):
+    def __init__(self, source: Path | str, *, notice, camera_health=None):
         self.source = source
         self.live = isinstance(source, str)
         self.notice = notice
+        self.camera_health = camera_health
         self.condition = Condition()
         self.stop = Event()
         self.thread = Thread(target=self._read, daemon=True)
@@ -97,6 +98,8 @@ class Video:
                         source_time, arrived_at, pixels,
                     )
                     self.condition.notify_all()
+                if self.camera_health is not None:
+                    self.camera_health.frame()
             if self.frame_id == 0 and not self.live:
                 raise ValueError("video contains no decoded frames")
 
@@ -120,6 +123,8 @@ class Video:
                     self.generation += 1
                     self.latest = None
                     self.condition.notify_all()
+                if self.camera_health is not None:
+                    self.camera_health.disconnect()
                 self.notice("stream_interrupted", error=error or "end_of_stream")
                 self.stop.wait(1)
         finally:

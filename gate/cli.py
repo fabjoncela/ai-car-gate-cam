@@ -1,5 +1,6 @@
 import argparse
 from collections import Counter
+from contextlib import nullcontext
 import json
 from math import isfinite
 import os
@@ -8,6 +9,7 @@ import sys
 from time import monotonic, process_time, time
 from uuid import uuid4
 
+from .camera_health import CameraHealth
 from .decision import Allowlist, Approach, GateOutput, OpenRequest, PlateRead
 from .video import Video
 from .vision import FastRecognizer, MotionTrigger, crop_image
@@ -58,8 +60,14 @@ def run(args, allowlist: Allowlist):
     motion_active = False
     started = monotonic()
     cpu_started = process_time()
+    health = (CameraHealth(emit, outage_after=args.camera_outage_after,
+                           report_interval=args.camera_health_interval,
+                           snapshot_path=args.camera_health_file)
+              if args.rtsp else None)
     try:
-        with Video(source, notice=emit) as video:
+        with (health if health is not None else nullcontext()), Video(
+            source, notice=emit, camera_health=health
+        ) as video:
             while (frame := video.next_frame(last_id)) is not None:
                 stats["dropped"] += frame.frame_id - last_id - 1
                 last_id = frame.frame_id
@@ -172,12 +180,20 @@ def main():
     reader.add_argument("--clear-after", type=bounded(0.2, 60), default=2.0)
     reader.add_argument("--max-age", type=bounded(0.1, 5), default=1.0)
     reader.add_argument("--trace-frames", action="store_true")
+    reader.add_argument("--camera-outage-after", type=bounded(1, 3600), default=10.0,
+                        help="RTSP seconds without a decoded frame before an outage warning (default: 10)")
+    reader.add_argument("--camera-health-interval", type=bounded(1, 3600), default=30.0,
+                        help="RTSP seconds between camera health logs (default: 30)")
+    reader.add_argument("--camera-health-file", type=Path,
+                        help="write a private health snapshot for container monitoring (RTSP only)")
     args = parser.parse_args()
     if args.command == "run":
         if args.rtsp and args.crop is None:
             parser.error("--rtsp requires an explicit --crop")
         if args.rtsp and args.scripted_reads:
             parser.error("--scripted-reads is only available for replay")
+        if not args.rtsp and args.camera_health_file:
+            parser.error("--camera-health-file requires --rtsp")
         args.crop = args.crop or (0, 0, 1, 1)
 
     allowlist = Allowlist(args.db)

@@ -4,7 +4,23 @@ services:
     restart: unless-stopped
     environment:
       GATE_RTSP_URL: "${GATE_RTSP_URL:-}"
-    command: ["run", "--rtsp", "--crop", "${GATE_CROP:-}"]
+    command:
+      - run
+      - --rtsp
+      - --crop
+      - "${GATE_CROP:-}"
+      - --camera-outage-after
+      - "${GATE_CAMERA_OUTAGE_AFTER:-10}"
+      - --camera-health-interval
+      - "${GATE_CAMERA_HEALTH_INTERVAL:-30}"
+      - --camera-health-file
+      - /tmp/gate-camera-health.json
+    healthcheck:
+      test: ["CMD", "python", "-m", "gate.camera_health", "/tmp/gate-camera-health.json"]
+      interval: 5s
+      timeout: 3s
+      retries: 2
+      start_period: 30s
     volumes:
       - data:/data
       - models:/home/gate/.cache

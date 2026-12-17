@@ -70,3 +70,14 @@ python -m unittest discover -s tests -p 'test_driveway_replay.py' -v
 Each JSONL row is one synthetic observation: monotonic seconds in `at`, a `healthy` flag, `gate_view` (`clear`, `occupied`, or `unknown`), an explicit `approach_clear` flag, and a list of tracks. Tracks carry a stable `id`, `kind` (`vehicle` or `person`), and `zone` (`outside`, `approach`, `gate`, or `inside`). A track can carry a `plate` and `confidence` for that sample only. The two clear inputs are explicit fixture observations, not inferences from missing boxes. This runner emits occupancy, direction events, and `would_open` for review; it reads no camera, drives no motor, and does not change the existing RTSP or file replay paths.
 
 The fixture demonstrates an inbound vehicle with one simulated open. The tests include passing and exiting vehicles, multiple approaches, stopped/obscured tracks, pedestrians, and startup or stream gaps. After the camera is installed, validate direction/occupancy against annotated real footage, including glare, tailgating, blind spots and very slow approaches. Keep footage and real plates out of the repository.
+
+## RTSP camera health
+
+The RTSP reader reports health based on frames that decoded and reached the local frame buffer, independently of recognition. File replay does not start the camera monitor. There is no new network port or dependency, and the gate output remains simulated.
+
+- `camera_health` reports `starting`, `healthy`, `reconnecting`, or `outage` and `seconds_since_last_good_frame` (null until the first frame). It logs at startup and every 30 seconds by default.
+- `camera_outage` warns once per gap of at least 10 seconds, including a camera that never produces its first frame. `camera_recovered` marks the first usable frame after an interruption and includes the gap length. Short reconnects have a recovery event without a prolonged-outage warning.
+- Compose reports the service as unhealthy if the RTSP stream is interrupted for consecutive probes, the last good frame is too old, or the health snapshot stops updating. Docker's health status is a signal, not a restart rule. Read it with `docker compose ps`; see the events with `docker compose logs -f gate`.
+- Tune `GATE_CAMERA_OUTAGE_AFTER` or `GATE_CAMERA_HEALTH_INTERVAL` in Compose, or use `--camera-outage-after` and `--camera-health-interval` for a direct run.
+
+A healthy stream means the server received usable decoded frames. It does not establish when the camera captured them, detect a camera sending a repeated image, verify recognition, or prove that a gate path is clear. These health events do not include the RTSP URL, video, or plate data.
