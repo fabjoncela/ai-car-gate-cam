@@ -48,3 +48,25 @@ The Windows workspace tests cover paced H.264 replay, exact matches, repeated fr
 - Clearance is currently inferred from sustained frames with no detected plate. A stationary plate obscured long enough could appear to leave. Validate this on real footage and add tracking or gate-state linkage before live use if the replay exposes it. A stream loss itself preserves an already-fired latch in memory. A process restart clears it.
 - Frame freshness here measures time since decoding on the server. RTSP media timestamps alone do not establish wall-clock capture time. Test camera buffering end to end once the camera is chosen.
 - The later remote is [fabjoncela/ai-car-gate-cam](https://github.com/fabjoncela/ai-car-gate-cam). This checkpoint uses local Git commits.
+
+
+## Driveway direction and occupancy prototype (replay only)
+
+Keep plate authorization, direction, and occupancy separate. FastALPR uses the small YOLO plate detector and CCT-XS v2 OCR on CPU. On the i5-4570 ProDesk, compare the existing `--detector-size 256` and `384` settings on the same daylight/night clips while Jellyfin is transcoding. Pick the smaller mode only if it still catches authorized arrivals on time. Do not add a full-scene model to every frame before measuring decode and inference headroom.
+
+After mounting a fixed camera, mark the outside road, driveway approach before the gate, full gate movement/hazard area, and inside driveway. An outside-to-approach transition by the same vehicle track is an arrival candidate; a car staying on the road is not. Outside-to-inside and the reverse describe entry and exit. Direction is independent of occupancy: a stopped vehicle or a pedestrian moving either way can still be in the gate area. Do not choose image coordinates or infer movement from plate text before seeing the actual installation.
+
+An authorized arrival needs three exact, agreeing, high-confidence plate reads on distinct samples of the same inbound track. Treat multiple candidate vehicles as ambiguous. After a simulated request, do not re-arm on loss of the plate or disappearance of a track. Require sustained, fresh observations that both the approach and gate area are clear. Start disarmed; reset on a gap, unhealthy frame, or frozen feed. Unknown is never clear. A moving gate, poor visibility, and occlusion may require a different camera angle or additional independent sensing.
+
+**Not a closing interlock.** Camera observations are advisory only and never authorize gate movement or closing. Do not drive a toggle relay or send a close command from this prototype. Before any live integration, have a qualified installer verify the manufacturer's monitored obstruction and entrapment protections for the full movement area and confirm that the controller handles any needed stop/reversal independently. Use verified gate state and a dedicated open-only interface for any later integration. See [powered-gate safety guidance](https://www.hse.gov.uk/work-equipment-machinery/powered-gates/safety.htm).
+
+### Try it without a camera
+
+```sh
+python -m gate.driveway_replay tests/fixtures/driveway-arrival.jsonl --allow DEMO123
+python -m unittest discover -s tests -p 'test_driveway_replay.py' -v
+```
+
+Each JSONL row is one synthetic observation: monotonic seconds in `at`, a `healthy` flag, `gate_view` (`clear`, `occupied`, or `unknown`), an explicit `approach_clear` flag, and a list of tracks. Tracks carry a stable `id`, `kind` (`vehicle` or `person`), and `zone` (`outside`, `approach`, `gate`, or `inside`). A track can carry a `plate` and `confidence` for that sample only. The two clear inputs are explicit fixture observations, not inferences from missing boxes. This runner emits occupancy, direction events, and `would_open` for review; it reads no camera, drives no motor, and does not change the existing RTSP or file replay paths.
+
+The fixture demonstrates an inbound vehicle with one simulated open. The tests include passing and exiting vehicles, multiple approaches, stopped/obscured tracks, pedestrians, and startup or stream gaps. After the camera is installed, validate direction/occupancy against annotated real footage, including glare, tailgating, blind spots and very slow approaches. Keep footage and real plates out of the repository.

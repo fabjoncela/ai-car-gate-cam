@@ -1,0 +1,12 @@
+{"at":0,"healthy":true,"gate_view":"clear","approach_clear":true,"tracks":[]}
+{"at":0.5,"healthy":true,"gate_view":"clear","approach_clear":true,"tracks":[]}
+{"at":1,"healthy":true,"gate_view":"clear","approach_clear":true,"tracks":[{"id":"car-1","kind":"vehicle","zone":"outside","plate":"DEMO123","confidence":0.97}]}
+{"at":1.25,"healthy":true,"gate_view":"clear","approach_clear":false,"tracks":[{"id":"car-1","kind":"vehicle","zone":"approach","plate":"DEMO123","confidence":0.97}]}
+{"at":1.5,"healthy":true,"gate_view":"clear","approach_clear":false,"tracks":[{"id":"car-1","kind":"vehicle","zone":"approach","plate":"DEMO123","confidence":0.97}]}
+{"at":1.75,"healthy":true,"gate_view":"clear","approach_clear":false,"tracks":[{"id":"car-1","kind":"vehicle","zone":"approach","plate":"DEMO123","confidence":0.97}]}
+{"at":2,"healthy":true,"gate_view":"clear","approach_clear":false,"tracks":[{"id":"car-1","kind":"vehicle","zone":"approach"}]}
+{"at":2.25,"healthy":true,"gate_view":"clear","approach_clear":false,"tracks":[{"id":"car-1","kind":"vehicle","zone":"gate"}]}
+{"at":2.5,"healthy":true,"gate_view":"clear","approach_clear":true,"tracks":[{"id":"car-1","kind":"vehicle","zone":"inside"}]}
+{"at":2.75,"healthy":true,"gate_view":"clear","approach_clear":true,"tracks":[]}
+{"at":3.25,"healthy":true,"gate_view":"clear","approach_clear":true,"tracks":[]}
+{"at":3.75,"healthy":true,"gate_view":"clear","approach_clear":true,"tracks":[]}
