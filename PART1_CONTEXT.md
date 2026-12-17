@@ -104,3 +104,37 @@ A healthy stream means the server received usable decoded frames. It does not es
 2. **Simulated controls:** test blocked/unknown state, dropped connection, double taps, expired requests, and authorization. Show why a button is disabled.
 3. **Supervised rollout:** have the installer verify the interface, state feedback, protective devices, and behavior during faults. Validate opening first. If safe unattended closing cannot be established, leave **Close gate** local-only.
 4. **Useful additions:** a short action log (who requested what, when, and the outcome), a local maintenance switch that disables remote actions, and an optional notification when the camera goes offline or the gate stays open longer than expected. A gate-left-open alert is not an automatic close command.
+
+## Next improvements checklist
+
+**Scope:** Planning only. Keep gate movement simulated (`would_open`) until supervised hardware verification. The live RTSP path currently matches plates without the replay prototype's vehicle direction logic.
+
+### 1. Make one simulated request per confirmed arrival
+
+**Effort:** Medium. Start with synthetic tracks, then validate with a fixed camera and real driveway footage.
+
+- [ ] Expand replay cases for a car passing on the road, turning in, exiting, stopping with its plate obscured, backing out, backing in, and two closely spaced or overlapping vehicles.
+- [ ] Use the same vehicle track across road → approach → gate → inside. Road-to-approach creates the candidate; passing or exiting does not. Judge direction of travel, not where the front of the vehicle points. Backing out cancels the candidate; clearly backing in can still qualify.
+- [ ] Preserve the arrival state when a stopped car's plate disappears. Require fresh evidence before re-arming after a lost track or restart. Do not transfer an authorized plate to a second vehicle or use closing to stop a follower; record the ambiguity.
+- [ ] Bring the replay arrival rules into the RTSP path in simulated mode. Verify one request for a clear authorized arrival and none for an ambiguous or unauthorized one. Measure false opens, missed arrivals, and time from the first readable plate to `would_open`.
+- [ ] On the ProDesk, compare the 256 and 384 plate detectors and direct versus motion mode on the same cropped day/night clips while Jellyfin transcodes. Choose the lightest setting that still catches slow arrivals without affecting playback.
+
+### 2. Define controller feedback and review physical protection
+
+**Effort:** Medium for simulated feedback; hardware and installer effort depend on the gate model. Confirm compatibility before buying sensors.
+
+- [ ] Define the read-only controller status: fully open, fully closed, moving and direction if supported, obstruction or safety fault, local/maintenance mode, and the age of the reading. Identify the controller model and supported feedback in its manual, then validate on the actual gate with the installer.
+- [ ] Simulate stale feedback, stuck or contradictory limit signals, blocked/failed/disconnected sensors, and a lost command acknowledgment. Show **Unknown** when readings cannot establish position. Keep **request sent**, **controller accepted**, and **position confirmed** separate. Never automatically retry uncertain movement or replay a stale request after a reconnect.
+- [ ] Have a qualified gate installer verify monitored obstruction and entrapment protection across the movement area and independent stop/reverse and fault handling. Use controller-compatible protection selected for this site; neither camera health nor a single beam proves the area is safe. If stopped vehicles are still hard to track, ask about a vehicle presence loop as a convenience input, not pedestrian protection. See [powered-gate safety guidance](https://www.hse.gov.uk/work-equipment-machinery/powered-gates/safety.htm) and a [vehicle-loop example](https://www.liftmaster.com/architect-resource-center/protecting-people-and-property).
+- [ ] Keep **Close gate** local-only unless a qualified installer verifies the particular installation is safe and supported for unattended closing. Leave the controller's existing local controls and independent protections in charge.
+
+### 3. Build the read-only phone dashboard, then simulate controls
+
+**Effort:** Low to medium. Start with existing events and a simulated controller.
+
+- [ ] Show gate position and reading freshness, plus separate camera, recognition, and controller status. Add **Why didn't it open?** with reasons such as passing vehicle, unreadable plate, camera offline, and stale controller state.
+- [ ] Show the short action history and gate-left-open alert without auto-closing. Retain the local disable switch and add a maintenance pause for automatic opening without changing local operation.
+- [ ] Serve privately through Tailscale Serve only, not Funnel. Before setup, verify current Serve and Funnel listeners and choose a distinct unused private HTTPS port and a separate loopback port without replacing existing routes.
+- [ ] Test camera, recognition, and controller failures independently; the phone should report the specific cause. Verify fresh evidence is required after restart/reconnect. Add simulated Open/Close buttons only after the status view passes. Consider live opening only after supervised verification; closing remains behind the installer approval above.
+
+**Defer:** A full-frame AI model running continuously, continuous cloud video, and auto-close timers.
