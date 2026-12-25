@@ -292,3 +292,23 @@ Basic authentication remains the default and rollback mode. For an installation 
 5. To restore Basic authentication, use the original `docker compose -p <existing-project> -f compose.yaml -f compose.dashboard.yaml up -d --build --force-recreate --no-deps dashboard` with the same project name and original password secret. Verify the login prompt and data; do not delete the named volume.
 
 The test fixtures simulate trusted identity headers from loopback; they do not establish actual Serve identity forwarding on a real tailnet. Verify the real private endpoint and owner identity before replacing a working installation.
+
+## Passwordless owner-only live deployment checkpoint — 2026-12-25
+
+The optional Tailscale Serve identity mode is now active on the existing ProDesk installation, replacing the extra HTTP Basic password prompt for the approved owner's authorized Tailscale devices. The earlier Basic deployment checkpoint above records the original installation, not the current authentication mode. The tested software revision is `c3867d5c4dc850c4a8b17f19fd92690bc3ef3da6` (merged PR #6); the [hosted Docker CI run](https://github.com/fabjoncela/ai-car-gate-cam/actions/runs/51838202532) and all 18 dashboard tests passed. The test suite covers both authentication modes, rejection cases and persistence through a switch back to Basic.
+
+- The existing `ai-gate-dashboard` project now uses standalone `compose.dashboard.tailnet.yaml` with host networking, strictly loopback-only `127.0.0.1:8098`, no published Docker ports, read-only filesystem and `restart: unless-stopped`. The private HTTPS Serve listener on port 8099 and every existing Serve/Funnel route remain unchanged; the dashboard is not published via Funnel.
+- Only the owner's verified Tailscale account is approved. Tagged devices and other unapproved identities are not included. The exact Serve authority and account allowlist are server-local configuration; the configuration, allowlist and retained Basic password file are owner-only mode `0600`. No identity, hostname, credential or private network identifier is stored in this repository.
+- Real owner Windows peer acceptance: HTTPS dashboard and stylesheet returned 200 without credentials. An incoming incorrect identity header was stripped by Serve and the authenticated owner identity supplied (200); this is not a claim that arbitrary local processes cannot forge headers. Direct tailnet access to port 8098 was unreachable. Local backend requests missing an identity, using an unapproved identity, or using a wrong Host returned 403. An invalid CSRF request returned 403, and the unsupported `/open` route returned 404.
+- Both persisted database hashes were unchanged across deployment. Unrelated Docker container IDs and the Serve/Funnel configuration were unchanged. Automatic restart remains configured; the server was not rebooted for this update.
+- Simulation remains off and physical gate activation remains disabled. No QIACHIP commands were sent, no camera or recognition service was started, and no gate hardware was contacted. The owner can open the existing private HTTPS link while connected using an authorized personal Tailscale device, without entering a separate dashboard password. An iPhone-specific visual test remains for the owner if desired.
+
+### Recovery to the original password prompt
+
+From the existing installation's repository directory, use the original project name and retained password secret:
+
+```sh
+docker compose -p ai-gate-dashboard -f compose.yaml -f compose.dashboard.yaml up -d --build --force-recreate --no-deps dashboard
+```
+
+Verify that the original HTTPS endpoint presents the Basic authentication challenge, accepts the retained password, and still has its existing plate list and activity history. Do not delete the named volume, remove the original password secret or alter existing Serve/Funnel routes. The host running the local backend remains a trust boundary in Tailscale identity mode; keep the backend loopback-only and reachable solely through the trusted private Serve route.
