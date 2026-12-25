@@ -251,3 +251,32 @@ Compare the existing 5/10 FPS and direct/motion-mode benchmark scenarios on the 
 ### Verification checkpoint
 
 All 12 new tests passed, along with 28 earlier offline tests (40 passing total). One pre-existing paced-video test remains blocked by missing PyAV in this development environment. Python compilation and Compose YAML parsing passed. Docker is not installed in the test environment, and Chromium could not launch (browser binary unavailable), so container startup and actual mobile/desktop visual rendering are unverified. No camera, server, or gate was contacted; no deployment occurred. Resume with read-only QIACHIP discovery and real footage testing once available. Keep physical gate activation disabled.
+
+
+## Dashboard-only live deployment checkpoint — 2026-12-25
+
+The HP ProDesk Ubuntu server now runs the private, simulation-only dashboard from `ddc11890542b646efd12a8e3e222e156ea87fa85` (merged PR #4). The camera/recognition service is not started by this deployment, and no QIACHIP/eWeLink or physical gate connection is configured.
+
+### Installation and private access
+
+- The dedicated Compose project uses `compose.yaml` and `compose.dashboard.yaml`, building and starting only the `dashboard` service with `--no-deps`. The dashboard uses `Dockerfile.dashboard`; the recognition service and its AI models are not needed.
+- The host publishes dashboard HTTP only on loopback port **8098**. Tailscale Serve proxies the root path of a separate private HTTPS listener on port **8099** (not Funnel). A dedicated root route is needed because dashboard forms and stylesheet use root-relative URLs; no existing dashboard route is replaced.
+- Authorized Tailscale clients can use the server's private tailnet HTTPS hostname and designated port. Do not publish the private hostname, addresses, login details or any credentials in GitHub.
+- HTTP Basic authentication is required in addition to private tailnet access. The unique random password is stored in the ignored `data/dashboard-password` file with mode `0600` inside an owner-only host directory (`0700`) and mounted into the non-root container read-only as a Docker Compose secret. It is not embedded in the image or committed. Use the existing credential over HTTPS only and do not put it on a command line or in logs.
+- Named Docker volume storage keeps the SQLite allowlist and bounded, plate-free activity history persistent. The service uses `restart: unless-stopped`, a read-only root filesystem, no added capabilities, no-new-privileges, and a bounded writable `/tmp` tmpfs for the fictional simulator ledger (the PR #4 fix). The tmpfs holds no real plate list or hardware state.
+
+### Acceptance tests
+
+- PR #4: all 12 dashboard unit tests passed and the [GitHub-hosted Docker smoke](https://github.com/fabjoncela/ai-car-gate-cam/actions/runs/51835536921) verified authentication, plate management, synthetic arrival and persistence through container recreation.
+- On the actual ProDesk private HTTPS dashboard: unauthenticated/wrong-password requests rejected, invalid CSRF rejected, test plate add/disable/re-enable verified, simulated arrival recorded without a physical command, activity history and stylesheet verified, and unsupported opening route rejected. The demo was disabled afterward.
+- An authorized Windows tailnet peer reached private HTTPS and received the expected authentication challenge.
+- The dashboard container was restarted (not the host). The test plate, activity history and disabled simulation setting persisted. The exact synthetic test plate was removed afterward; no real plates were added, and plate-free test activity was retained.
+- All 23 original container IDs remained running and unchanged. Docker, Tailscale and SSH remained active, with Docker and Tailscale enabled at boot. Existing Serve/Funnel routes were preserved; only the new private dashboard listener was added. The existing Cafe private HTTPS route and the existing HTTPS service on port 10000 both returned HTTP 200.
+- The pre-existing media-dashboard and Seerr unhealthy statuses remained unchanged. An existing public Funnel root on port 443 returned HTTP 502 after the test; there was no baseline HTTP response recorded for that endpoint, so no new failure or complete health claim can be established. Its existing route was not modified.
+- Automatic startup is configured through the restart policy plus enabled Docker/Tailscale services. A complete ProDesk reboot was not performed; actual boot-time availability remains untested.
+
+### Still pending
+
+- Confirm end-to-end sign-in from an iPhone or another authorized client if not already tested; exact private URL and credentials are delivered privately, not in this repository.
+- Camera choice/purchase, real stream setup and recognition latency benchmarking remain pending. QIACHIP discovery, physical wiring, verified position feedback, dedicated open-only interface and installer-approved physical commissioning remain unverified.
+- No real gate activation, QIACHIP commands, network hardware integration or autonomous movement is authorized by this deployment. Keep real activation disabled.
