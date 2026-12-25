@@ -5,6 +5,8 @@ on:
       - 'gate/**'
       - 'Dockerfile.dashboard'
       - 'compose*.yaml'
+      - 'tests/dashboard_container*.py'
+      - 'tests/test_dashboard*.py'
       - '.github/workflows/dashboard-container-smoke.yml'
   workflow_dispatch:
 permissions:
@@ -17,6 +19,8 @@ jobs:
       COMPOSE_PROJECT_NAME: gate-dashboard-smoke
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run dashboard unit and identity fixtures
+        run: python -m unittest discover -s tests -p 'test_dashboard*.py' -v
       - name: Prepare ephemeral password and build dashboard
         run: |
           umask 077
@@ -31,6 +35,24 @@ jobs:
         run: docker compose -f compose.yaml -f compose.dashboard.yaml up -d --force-recreate --no-deps dashboard
       - name: Test persistence and leave simulation disabled
         run: python tests/dashboard_container_smoke.py persisted
+      - name: Check opt-in identity mode and preserve existing data
+        env:
+          GATE_DASHBOARD_SERVE_HOST: gate.example.ts.net:8099
+        run: |
+          printf '%s\n' 'owner@example.invalid' > data/dashboard-tailnet-users
+          chmod 644 data/dashboard-tailnet-users
+          docker compose -f compose.dashboard.tailnet.yaml config -q
+          docker compose -f compose.dashboard.tailnet.yaml up -d --build --force-recreate --no-deps dashboard
+          dashboard_id="$(docker compose -f compose.dashboard.tailnet.yaml ps -q dashboard)"
+          test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$dashboard_id")" = host
+          test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$dashboard_id")" = true
+          python tests/dashboard_container_tailnet_smoke.py
+          ss -ltn | grep -q '127.0.0.1:8098 '
+          ! ss -ltn | grep -Eq '(^|[[:space:]])(0.0.0.0|\*|\[::\]):8098([[:space:]]|$)'
+      - name: Restore Basic mode and verify same persistent data
+        run: |
+          docker compose -f compose.yaml -f compose.dashboard.yaml up -d --force-recreate --no-deps dashboard
+          python tests/dashboard_container_smoke.py persisted
       - name: Clean disposable runner
         if: always()
         run: docker compose -f compose.yaml -f compose.dashboard.yaml down -v

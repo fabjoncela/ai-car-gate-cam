@@ -9,6 +9,7 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
+import re
 import sqlite3
 import tempfile
 from urllib.parse import parse_qs, urlsplit
@@ -70,25 +71,65 @@ def demo_arrival():
             sim.close()
 
 
+def serve_authority(value):
+    # Only a single expected Tailscale DNS authority; no paths, spaces, or
+    # multiple values. Use the actual Serve HTTPS listener's host[:port].
+    if not isinstance(value, str) or not value.isascii() or len(value) > 260:
+        raise ValueError("invalid Serve authority")
+    match = re.fullmatch(
+        r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.ts\.net)(?::([1-9][0-9]{0,4}))?",
+        value.lower())
+    if not match or len(match[1]) > 253 or (match[2] and int(match[2]) > 65535):
+        raise ValueError("invalid Serve authority")
+    return value.lower()
+
+
+def serve_login(value):
+    # ASCII login token with exact case; never accept lists, whitespace,
+    # control characters or an absent identity. No identity is logged.
+    return (isinstance(value, str) and 0 < len(value) <= 256 and
+            re.fullmatch(r"[A-Za-z0-9_.+@%!-]+", value) is not None)
+
+
 class Dashboard:
-    def __init__(self, allowlist_path, activity_path, password):
-        if len(password) < 16:
-            raise ValueError("dashboard password must be at least 16 characters")
+    def __init__(self, allowlist_path, activity_path, password=None, *,
+                 expected_serve_host=None, serve_users=None):
+        if expected_serve_host is None:
+            if serve_users is not None or password is None or len(password) < 16:
+                raise ValueError("dashboard password must be at least 16 characters")
+        else:
+            expected_serve_host = serve_authority(expected_serve_host)
+            if password is not None or not serve_users or not all(serve_login(x) for x in serve_users):
+                raise ValueError("Serve mode requires a nonempty valid user allowlist and no Basic password")
+        self.expected_serve_host = expected_serve_host
+        self.serve_users = frozenset(serve_users or ())
         self.allowlist_path = allowlist_path
         self.activity = Activity(activity_path)
-        self.password = ("admin:" + password).encode("utf-8")
+        self.password = ("admin:" + password).encode("utf-8") if password is not None else None
         self.csrf = secrets.token_urlsafe(32)
         with closing(Allowlist(allowlist_path)):
             pass
 
     def authenticated(self, header):
-        if not header or not header.startswith("Basic ") or len(header) > 8192:
+        if self.password is None or not header or not header.startswith("Basic ") or len(header) > 8192:
             return False
         try:
             supplied = base64.b64decode(header[6:], validate=True)
         except (ValueError, binascii.Error):
             return False
         return secrets.compare_digest(supplied, self.password)
+
+    def authorized_serve(self, peer, headers):
+        # Trust only the local Serve proxy on the host. A local process can
+        # forge these headers, so never expose this listener through anything
+        # except private Tailscale Serve, and never use an external bind.
+        if self.expected_serve_host is None or peer != "127.0.0.1":
+            return False
+        hosts = headers.get_all("Host", [])
+        logins = headers.get_all("Tailscale-User-Login", [])
+        return (len(hosts) == len(logins) == 1 and
+                hosts[0].lower() == self.expected_serve_host and
+                serve_login(logins[0]) and logins[0] in self.serve_users)
 
     def form(self, action, label, fields="", secondary=False, disabled=False):
         return (f'<form method="post" action="{action}">'
@@ -181,6 +222,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def authorized(self):
+        if self.app.expected_serve_host is not None:
+            if self.app.authorized_serve(self.client_address[0], self.headers):
+                return True
+            self.reply(403, "Private Tailscale access required.")
+            return False
         if self.app.authenticated(self.headers.get("Authorization")):
             return True
         self.reply(401, "Authentication required.", headers=(("WWW-Authenticate", 'Basic realm="Gate dashboard", charset="UTF-8"'),))
@@ -234,6 +280,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def server(app, host="127.0.0.1", port=8098):
+    if app.expected_serve_host is not None and host != "127.0.0.1":
+        raise ValueError("Serve mode must bind only to host loopback")
     return ThreadingHTTPServer((host, port), partial(Handler, app=app))
 
 
@@ -241,13 +289,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("data/allowlist.sqlite3"))
     parser.add_argument("--activity-db", type=Path, default=Path("data/activity.sqlite3"))
-    parser.add_argument("--password-file", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--password-file", type=Path)
+    mode.add_argument("--serve-host", help="Expected private Tailscale HTTPS authority")
+    parser.add_argument("--serve-users-file", type=Path, help="One allowed Tailscale user login per line")
     parser.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "0.0.0.0"))
     parser.add_argument("--port", type=int, default=8098)
     args = parser.parse_args()
     try:
-        password = args.password_file.read_text(encoding="utf-8").rstrip("\r\n")
-        app = Dashboard(args.db, args.activity_db, password)
+        if args.serve_host is not None:
+            if args.serve_users_file is None or args.host != "127.0.0.1":
+                raise ValueError("Serve mode requires a users file and host loopback")
+            raw = args.serve_users_file.read_text(encoding="utf-8")
+            if len(raw) > 16384:
+                raise ValueError("Serve users file too large")
+            users = raw.splitlines()
+            app = Dashboard(args.db, args.activity_db, expected_serve_host=args.serve_host,
+                            serve_users=users)
+        else:
+            if args.serve_users_file is not None:
+                raise ValueError("Serve users file requires Serve mode")
+            password = args.password_file.read_text(encoding="utf-8").rstrip("\r\n")
+            app = Dashboard(args.db, args.activity_db, password)
         with server(app, args.host, args.port) as http:
             http.serve_forever()
     except (ValueError, OSError) as error:

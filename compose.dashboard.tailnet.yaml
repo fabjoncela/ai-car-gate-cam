@@ -1,0 +1,26 @@
+# Standalone private Serve alternative. Use the SAME existing Compose project
+# name as Basic mode to preserve its named data volume and replace dashboard.
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    restart: unless-stopped
+    network_mode: host
+    command: ["--host", "127.0.0.1", "--port", "8098", "--db", "/data/allowlist.sqlite3", "--activity-db", "/data/activity.sqlite3", "--serve-host", "${GATE_DASHBOARD_SERVE_HOST:?set exact private Serve host and port}", "--serve-users-file", "/run/secrets/dashboard_tailnet_users"]
+    volumes:
+      - data:/data
+    secrets:
+      - dashboard_tailnet_users
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+volumes:
+  data:
+secrets:
+  dashboard_tailnet_users:
+    file: ./data/dashboard-tailnet-users
