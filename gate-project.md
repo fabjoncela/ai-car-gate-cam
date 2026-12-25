@@ -312,3 +312,22 @@ docker compose -p ai-gate-dashboard -f compose.yaml -f compose.dashboard.yaml up
 ```
 
 Verify that the original HTTPS endpoint presents the Basic authentication challenge, accepts the retained password, and still has its existing plate list and activity history. Do not delete the named volume, remove the original password secret or alter existing Serve/Funnel routes. The host running the local backend remains a trust boundary in Tailscale identity mode; keep the backend loopback-only and reachable solely through the trusted private Serve route.
+
+## Potential manual Open and Close dashboard integration paths
+
+The private dashboard is deployed and simulation-only. The following are alternatives to investigate for future manual gate control; none currently authorizes live movement.
+
+| Option | Proposed route | Trade-offs and remaining checks |
+|---|---|---|
+| 1. Existing QIACHIP via local eWeLink integration | Dashboard → ProDesk → Home Assistant/eWeLink LAN integration (or a compatible SonoffLAN integration) → QIACHIP KR0548B-2CH-W | Preferred first because the hardware is already present. Verify the exact firmware and support for LAN mode, installed channel mapping, isolated dry-contact output, pulse/inching behavior, reboot behavior and actual PP/COM wiring. See [eWeLink/Home Assistant](https://ewelink.cc/ewelink-works-with-home-assistant/) and [LAN Control](https://help.ewelink.cc/hc/en-us/articles/61863581103513-How-Does-LAN-Control-Work). |
+| 2. Supported eWeLink cloud integration | Authenticated server-side supported integration/API → eWeLink cloud → QIACHIP | Fallback if local control is unavailable. Depends on internet access, service availability and command latency; timeouts and ambiguous acknowledgments must not cause replay. Exact device/API support is unverified; credentials stay server-local. |
+| 3. Official Benincà Q.BE accessory | ProDesk → Ethernet/MQTT interface → compatible Benincà controller | The manufacturer lists the [BULL624SW](https://www.beninca.com/en/product/automations-for-sliding-gates/bull624sw.html) as prepared for Q.BE, whose [official product page](https://www.beninca.com/en/q-be.html) describes local browser/MQTT control and input/alarm status. Promising for controller feedback; verify exact control-unit revision, accessory availability, supported firmware commands and whether actual gate position and distinct Open/Close are available. Do not assume every status value is reliable position feedback. |
+| 4. ESP32 with isolated relay | Authenticated local integration → ESP32 → installer-verified isolated dry-contact relay, with independent verified position feedback | Fallback if existing QIACHIP cannot provide reliable integration. Requires appropriately rated hardware, safe power and boot behavior, verified input wiring and sensors where needed, and bench/installer acceptance before movement. |
+| 5. eWeLink phone app automation or deep link | Dashboard opens the existing app or attempts to automate its UI | Least preferred; opening the app does not guarantee control, and UI automation is fragile with updates, lock state, connectivity, and uncertain acknowledgment. Prefer a supported local or cloud integration instead of automating taps. |
+
+### Safety and acceptance before physical controls
+
+- The CP.B24-SW PP input is step-by-step; a relay pulse is not inherently a dedicated Open or Close command. Determine actual controller configuration and installer-approved command behavior. Do not label two identical toggles as separate commands.
+- Require independent fresh verified gate-state feedback (open/closed/moving/unknown), verified directional command support and qualified installer confirmation of installation, photocells, stop/reversal and obstruction protections. With unknown state, stale feedback, uncertain outcome or unsafe conditions, commands must be blocked; no queued/replayed requests or automatic retries.
+- Keep manual controls private to the existing authorized Tailscale route with explicit user action and distinguish a requested operation from confirmed physical state. Preserve all existing controls and safety systems. Do not implement AI-triggered closing or silently substitute an unverified toggle. Any prospective physical command requires supervised commissioning and separate approval.
+- Physical and network gate activation remains disabled. No device requests, commands, physical wiring changes, credentials, or new deployment are part of this documentation checkpoint.
