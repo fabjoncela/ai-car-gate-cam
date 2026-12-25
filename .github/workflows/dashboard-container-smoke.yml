@@ -1,0 +1,36 @@
+name: Dashboard container smoke
+on:
+  pull_request:
+    paths:
+      - 'gate/**'
+      - 'Dockerfile.dashboard'
+      - 'compose*.yaml'
+      - '.github/workflows/dashboard-container-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      COMPOSE_PROJECT_NAME: gate-dashboard-smoke
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Prepare ephemeral password and build dashboard
+        run: |
+          umask 077
+          mkdir -p data
+          openssl rand -hex 24 > data/dashboard-password
+          chmod 644 data/dashboard-password
+          docker compose -f compose.yaml -f compose.dashboard.yaml config -q
+          docker compose -f compose.yaml -f compose.dashboard.yaml up -d --build --no-deps dashboard
+      - name: Test authentication, simulation and plate management
+        run: python tests/dashboard_container_smoke.py initial
+      - name: Recreate dashboard without deleting data
+        run: docker compose -f compose.yaml -f compose.dashboard.yaml up -d --force-recreate --no-deps dashboard
+      - name: Test persistence and leave simulation disabled
+        run: python tests/dashboard_container_smoke.py persisted
+      - name: Clean disposable runner
+        if: always()
+        run: docker compose -f compose.yaml -f compose.dashboard.yaml down -v
