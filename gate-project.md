@@ -162,3 +162,43 @@ The camera model is still undecided. The Ubuntu ProDesk (i5-4570, 8 GB RAM) will
 
 ### Reusable camera evaluation prompt
 Check whether this camera is suitable for my AI gate project using an Ubuntu HP ProDesk server (i5-4570, 8 GB RAM) for real-time license plate recognition. I need an outdoor IP65/IP66/IP67 camera with direct local RTSP streaming, H.264 encoding, preferably ONVIF support, low latency, preferably 4 MP or higher resolution, good daytime and nighttime license plate visibility, adjustable exposure/shutter speed, configurable FPS and bitrate, preferably a varifocal lens (2.8–12 mm) and Ethernet/PoE connectivity, although Wi-Fi is acceptable. A microSD slot is optional, built-in AI is unnecessary, and the camera must support local streaming without a mandatory cloud subscription. Check the supplied photo, research the exact model, identify missing specifications, and tell me whether it is worth buying.
+
+
+## Part 2 checkpoint — QIACHIP simulation only
+
+Part 2 now has an offline adapter contract for the existing QIACHIP KR0548B-2CH-W / eWeLink setup. Home Assistant/SonoffLAN remains the candidate for eventual device integration; the exact device firmware, supported local protocol, channel mapping, and authenticated API are not yet verified. No real device API, credentials, networking, physical relay pulse, or live activation switch is implemented. Part 1's live RTSP and file replay are unchanged and still emit simulated recognition requests.
+
+| File | Purpose |
+|---|---|
+| `gate/qiachip.py` | Simulated QIACHIP status/command guard and persistent SQLite ledger |
+| `gate/qiachip_replay.py` | Offline driveway-recognition fixture to simulated QIACHIP intent |
+| `tests/fixtures/qiachip-arrival.jsonl` | Synthetic authorized-car approach with explicit fictional hardware status |
+| `tests/test_qiachip.py` | Offline acceptance, failure, replay, persistence, concurrent duplicate and end-to-end simulation tests |
+
+### Run on a computer without gate hardware
+
+From the repository root, with Python 3.11+ (these simulation modules use only the standard library):
+
+```sh
+python -m gate.qiachip_replay tests/fixtures/qiachip-arrival.jsonl --allow DEMO123 --ledger data/qiachip-simulation.sqlite3 --run-id demo-arrival
+python -m unittest discover -s tests -p 'test_qiachip.py' -v
+```
+
+Expected: one `would_open` decision with `qiachip_result: simulated_open_intent`, and every event has `simulation_only: true` and `gate_command_sent: false`. A repeat of the same run ID/timeline against the same ledger returns `duplicate`, not another intent. Use a separate simulation database for a new unrelated virtual timeline; never use it as a live authorization or real hardware ledger.
+
+The simulator uses the fixture's relative time, not real device timestamps. It requires explicitly supplied synthetic authentication, online status, independent fresh fully-closed feedback, a verified open-only interface and verified safety. Missing, future, stale, moving, open or unknown status is rejected. A request expires after at most two seconds; the default ten-second cooldown and duplicate ledger survive a restart. Uncertain simulated transport outcomes latch the ledger closed, including across restart, rather than being retried. No simulated acknowledgement implies physical gate movement. The "authenticated" flag is fictional evidence for tests; real authenticated transport and replay protection are deferred.
+
+### Remaining work before any live integration
+
+- [ ] Confirm eWeLink app pairing, exact device firmware, LAN availability and read-only discovery from the Ubuntu server.
+- [ ] Prove the exact QIACHIP variant works with the selected local integration; document supported entity/channel mapping and momentary behavior without using relay state as position.
+- [ ] Obtain independent reliable gate-state feedback and a dedicated open-only interface; qualified installer must verify gate safety, power and stop/reversal protections.
+- [ ] Design and test actual authenticated transport, durable command/replay contract, startup disarming, clock/freshness checks, failure recovery and explicit operator reconciliation of uncertain outcomes. Never use a toggle for AI movement or expose unauthenticated control.
+- [ ] Verify real camera and ProDesk performance, incoming track/plate evidence and latency. Keep decision logging only until supervised acceptance.
+
+Physical gate activation remains disabled by design. The existing simulation has no command sender, no live option, and no automatic close function.
+
+### Part 2 verification
+- All 13 new offline QIACHIP tests passed, including duplicate admission under concurrency and persistence across restart.
+- Of 16 pre-existing tests, 15 passed; the paced video replay test was blocked by missing PyAV (`av`) in the development environment, and installing it was unavailable. Run the full suite with video dependencies on the target server before deployment.
+- Python compilation and a direct synthetic replay passed. No hardware, network integration or real camera test was performed.
