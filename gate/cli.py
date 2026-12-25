@@ -5,9 +5,11 @@ from math import isfinite
 import os
 from pathlib import Path
 import sys
+import sqlite3
 from time import monotonic, process_time, time
 from uuid import uuid4
 
+from .activity import Activity
 from .decision import Allowlist, Approach, GateOutput, OpenRequest, PlateRead
 from .video import Video
 from .vision import FastRecognizer, MotionTrigger, crop_image
@@ -56,10 +58,17 @@ def run(args, allowlist: Allowlist):
     interval = 1 / args.fps
     sample_tolerance = min(0.025, interval / 5)
     motion_active = False
+    activity = Activity(args.activity_db) if args.activity_db else None
+    def notice(event, **fields):
+        emit(event, **fields)
+        if activity and event == "stream_interrupted":
+            activity.record("stream_interrupted")
+    if activity:
+        activity.record("recognition_started")
     started = monotonic()
     cpu_started = process_time()
     try:
-        with Video(source, notice=emit) as video:
+        with Video(source, notice=notice) as video:
             while (frame := video.next_frame(last_id)) is not None:
                 stats["dropped"] += frame.frame_id - last_id - 1
                 last_id = frame.frame_id
@@ -113,11 +122,19 @@ def run(args, allowlist: Allowlist):
                     request = OpenRequest(uuid4().hex, time() + 2)
                     acknowledgement = output.request_open(request)
                     stats["would_open"] += 1
+                    if activity:
+                        activity.record("recognition_would_open")
                     emit("would_open", request_id=request.request_id, frame_id=last_id,
                          source_time=frame.source_time, acknowledgement=acknowledgement,
                          first_match_to_decision_ms=round((finished - first_match) * 1000, 1),
                          frame_arrival_to_decision_ms=round((finished - frame.arrived_at) * 1000, 1))
+    except Exception:
+        if activity:
+            activity.record("recognition_error")
+        raise
     finally:
+        if activity:
+            activity.record("recognition_stopped")
         elapsed = monotonic() - started
         cpu_seconds = process_time() - cpu_started
         emit("summary", wall_seconds=round(elapsed, 3), process_cpu_seconds=round(cpu_seconds, 3),
@@ -172,6 +189,7 @@ def main():
     reader.add_argument("--clear-after", type=bounded(0.2, 60), default=2.0)
     reader.add_argument("--max-age", type=bounded(0.1, 5), default=1.0)
     reader.add_argument("--trace-frames", action="store_true")
+    reader.add_argument("--activity-db", type=Path, help="optional plate-free dashboard activity database")
     args = parser.parse_args()
     if args.command == "run":
         if args.rtsp and args.crop is None:
@@ -191,7 +209,7 @@ def main():
             run(args, allowlist)
     except KeyboardInterrupt:
         return 130
-    except (ValueError, RuntimeError, OSError) as exc:
+    except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
         # Avoid leaking decoder paths, credentials, or the input itself.
         if args.command == "run":
             emit("run_error", error=type(exc).__name__)

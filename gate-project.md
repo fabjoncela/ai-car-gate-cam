@@ -202,3 +202,52 @@ Physical gate activation remains disabled by design. The existing simulation has
 - All 13 new offline QIACHIP tests passed, including duplicate admission under concurrency and persistence across restart.
 - Of 16 pre-existing tests, 15 passed; the paced video replay test was blocked by missing PyAV (`av`) in the development environment, and installing it was unavailable. Run the full suite with video dependencies on the target server before deployment.
 - Python compilation and a direct synthetic replay passed. No hardware, network integration or real camera test was performed.
+
+## Dashboard and offline preparation checkpoint
+
+A private, simulation-only dashboard is now available in code. It uses Python's standard library, the same SQLite allowlist as Part 1, and a separate persistent plate-free activity database. It does not contain open/close routes, cloud credentials, a QIACHIP network transport, or a physical activation setting.
+
+- `gate/dashboard.py`: authenticated responsive dashboard, add/disable/re-enable plates, simulation toggle (default off), independent fictional arrival demo, and recent activity. Gate/camera status is explicitly unverified; it is not derived from relay state.
+- `gate/activity.py`: durable simulation settings and bounded activity history (last 1,000 events), with no plate text or footage in activity records. Part 1 recognition can optionally record starts, stops, interrupted streams, errors and simulated opening decisions with `--activity-db`. The demo toggle governs the fictional dashboard demo only; it does not start/stop Part 1 or enable anything physical.
+- `gate/ha_mock.py`: pure mocked Home Assistant entity parser; independent closed-position and safety evidence must be present and fresh. It deliberately never asserts actual authentication or sends any service calls.
+- `gate/benchmark_report.py`: summarizes existing JSONL trace logs with median/p95 inference and decoded-frame-to-decision delay. Capture-to-server latency still requires real camera timing; no performance numbers have been invented.
+- `Dockerfile.dashboard` and `compose.dashboard.yaml`: optional lightweight dashboard container, no AI dependencies required, restart policy, shared allowlist/activity storage, non-root user, read-only container filesystem and loopback-only host port 8098. Existing recognition service remains simulation-only and can share activity logs.
+
+### Run only the dashboard (no camera or QIACHIP needed)
+
+From the repository root on the ProDesk, first create a strong, unique dashboard password in a private ignored directory. The password file is mounted into the container read-only; do not commit, print in logs, or reuse your other passwords.
+
+```sh
+umask 077
+mkdir -p data
+chmod 700 data
+# Create once; don't overwrite an existing password.
+test -f data/dashboard-password || openssl rand -hex 24 > data/dashboard-password
+# Allow the non-root container user to read the Docker-mounted secret.
+# The enclosing host directory remains private (0700).
+chmod 644 data/dashboard-password
+docker compose -f compose.yaml -f compose.dashboard.yaml up -d --build dashboard
+```
+
+Open `http://127.0.0.1:8098/` locally and sign in as `admin` using the password in that file. For phone access, configure a private HTTPS Tailscale Serve proxy to this loopback port only after checking existing Serve routes (the server already hosts other services). Do not use Funnel or expose the dashboard publicly. HTTP Basic authentication is suitable here only over loopback or a trusted HTTPS reverse proxy; it is not a substitute for TLS, tailnet ACLs or a public-facing authentication system. Forms use a CSRF token and credentials are not logged. No Tailscale configuration has been changed. No device access is needed for the dashboard demo.
+
+Alternative local Python launch, without Docker:
+```sh
+python -m gate.dashboard --password-file data/dashboard-password
+```
+
+Enable the demo on the dashboard and press Run demo arrival. It uses a fictional DEMO123 car and an isolated temporary simulation ledger; it does not add the demo plate to the real allowlist or send any network requests. Saved plates and activity history persist separately.
+
+### Benchmark and read-only preparation
+
+Run the recording replay commands in PART1_CONTEXT.md with `--trace-frames`, saving stdout privately under `results/`. For example, once the AI dependencies and suitable footage are present:
+```sh
+mkdir -p results
+ai-car-gate run --file clips/gate-5fps.mp4 --crop 0.20,0.35,0.85,0.95 --trace-frames > results/replay.jsonl
+python -m gate.benchmark_report results/replay.jsonl
+```
+Compare the existing 5/10 FPS and direct/motion-mode benchmark scenarios on the ProDesk while monitoring Jellyfin. Real device detection, read-only Home Assistant connectivity, camera capture latency, and performance under actual load are still pending. Camera disconnection events are logged without exposing stream URLs. Facial recognition and notifications are deferred; they are not required for the plate workflow.
+
+### Verification checkpoint
+
+All 12 new tests passed, along with 28 earlier offline tests (40 passing total). One pre-existing paced-video test remains blocked by missing PyAV in this development environment. Python compilation and Compose YAML parsing passed. Docker is not installed in the test environment, and Chromium could not launch (browser binary unavailable), so container startup and actual mobile/desktop visual rendering are unverified. No camera, server, or gate was contacted; no deployment occurred. Resume with read-only QIACHIP discovery and real footage testing once available. Keep physical gate activation disabled.

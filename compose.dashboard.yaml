@@ -1,0 +1,22 @@
+# Optional overlay. Run only dashboard initially; no camera/device needed.
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    restart: unless-stopped
+    command: ["--host", "0.0.0.0", "--port", "8098", "--db", "/data/allowlist.sqlite3", "--activity-db", "/data/activity.sqlite3", "--password-file", "/run/secrets/dashboard_password"]
+    ports:
+      - "127.0.0.1:8098:8098"
+    volumes:
+      - data:/data
+    secrets:
+      - dashboard_password
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+secrets:
+  dashboard_password:
+    file: ./data/dashboard-password

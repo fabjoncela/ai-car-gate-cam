@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       GATE_RTSP_URL: "${GATE_RTSP_URL:-}"
-    command: ["run", "--rtsp", "--crop", "${GATE_CROP:-}"]
+    command: ["run", "--rtsp", "--crop", "${GATE_CROP:-}", "--activity-db", "/data/activity.sqlite3"]
     volumes:
       - data:/data
       - models:/home/gate/.cache
