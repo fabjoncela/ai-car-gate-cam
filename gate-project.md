@@ -84,7 +84,7 @@ The 5 V relay variant is the intended fallback; 12 V and 24 V coil variants are 
 - Use authenticated access, avoid public unauthenticated endpoints, and distinguish command acknowledgement from actual gate movement/position.
 
 ## Current decision and limitations
-Pause ESP32 purchases if not already ordered. First test the identified QIACHIP switch. If it meets all requirements, reuse it; add only missing functionality. ESP32 remains an optional fallback or feedback/integration device. No electrical measurements or live tests have been performed. The exact PCB model is now verified visually. GitHub repository existence was verified, but README retrieval returned 404 and ESP32 code search returned no matches; implementation remains unverified. Purchase status is unknown. Findings are based on the supplied photographs, manual pages and conversation; seller specifications are not independently validated.
+Pause ESP32 purchases if not already ordered. First test the identified QIACHIP switch. If it meets all requirements, reuse it; add only missing functionality. ESP32 remains an optional fallback or feedback/integration device. No electrical measurements or live tests have been performed. The exact PCB model is now verified visually. The repository's existing Part 1 context and RTSP reader have been reviewed; live gate control and QIACHIP integration remain unverified. Purchase status is unknown. Findings are based on the supplied photographs, manual pages and conversation; seller specifications are not independently validated.
 
 
 ## Update — 2026-12-25: QIACHIP and server-first AI architecture
@@ -99,7 +99,7 @@ Pause ESP32 purchases if not already ordered. First test the identified QIACHIP 
 
 ### Preferred architecture
 ```text
-IP camera (RTSP/ONVIF or other supported stream)
+IP camera (direct RTSP stream; ONVIF optional for discovery)
   -> Ubuntu server: video processing / plate OCR
   -> authorized plate matching + safety and position checks
   -> authenticated gate adapter (Home Assistant + SonoffLAN candidate)
@@ -110,7 +110,7 @@ The camera does not need to connect to the QIACHIP directly. The server makes th
 
 ### Server and repository
 - Existing HP ProDesk 600 G1, Intel i5-4570, 8 GB RAM, Ubuntu and Docker. Benchmark recognition alongside existing workloads before choosing frame rate/model; performance is not yet measured.
-- Repository: https://github.com/fabjoncela/ai-car-gate-cam (main). GitHub connector confirmed repository exists; README fetch returned 404 and ESP32 search returned no matches. No source implementation was verified or modified.
+- Repository: https://github.com/fabjoncela/ai-car-gate-cam (main). `PART1_CONTEXT.md` documents simulated recognition requests (`would_open`); `gate/video.py` confirms direct PyAV/FFmpeg RTSP-over-TCP decoding with a single replaceable latest frame and reconnect handling. No live gate-control code was added or tested in this update.
 - Candidate integration: https://github.com/AlexxIT/SonoffLAN — investigate exact device compatibility and supported Home Assistant setup; do not assume every eWeLink device works.
 - Keep gate control behind an interchangeable adapter so ESP32 or another relay can be substituted only if necessary.
 
@@ -125,9 +125,40 @@ The camera does not need to connect to the QIACHIP directly. The server makes th
    Discovery is read-only and does not move the gate. No results do not prove incompatibility; network segmentation or firmware may prevent discovery.
 4. Test Home Assistant/SonoffLAN compatibility, starting with read-only discovery and state. Confirm local versus cloud transport, authentication and availability. Test a supervised momentary command only with installer-approved settings and clear gate travel; never blindly retry an uncertain command.
 5. Identify camera model, RTSP/ONVIF support, stream credentials, placement, night lighting and plate readability. Run AI in detection/log-only mode first; measure false matches and server load.
-6. Verify a deterministic open-only command or reliable closed-position feedback and controller behavior. Relay state is not gate position. AUX/SCA may be insufficient; independent sensors may be needed. Unknown position, stale status or unsafe conditions must block automatic activation.
+6. Verify a dedicated open-only command, independent reliable gate-position feedback and controller behavior, in line with `PART1_CONTEXT.md`. Relay state is not gate position. AUX/SCA may be insufficient; independent sensors may be needed. Unknown position, stale status or unsafe conditions must block automatic activation.
 7. Add allowlist, confidence and multi-frame checks, duplicate suppression, cooldown, authenticated access, audit log and manual disable. Plates can be copied; consider a second authorization factor for higher security. Facial recognition is optional, consent-based and not a prerequisite. Minimize retention of identifiable footage and plate data.
 8. Verify power loss, network loss, reboot, repeated detections and uncertain command outcomes. No queued/replayed movement commands. Keep AI automatic opening disabled until supervised acceptance and safety checks pass. Do not implement AI-triggered closing.
 
 ### Purchase decision
-Hold ESP32, relay, terminal adapter, converter, resistors and jumper wires. Enclosure and sensors only if needed. Camera and existing server remain the intended AI components. Existing QIACHIP is the preferred actuator, not a proven integration yet. If local/cloud control cannot be made reliable, revisit ESP32 or a supported dry-contact relay. No hardware purchases or repository changes were made in this update.
+Hold ESP32, relay, terminal adapter, converter, resistors and jumper wires. Enclosure and sensors only if needed. Camera and existing server remain the intended AI components. Existing QIACHIP is the preferred actuator, not a proven integration yet. If local/cloud control cannot be made reliable, revisit ESP32 or a supported dry-contact relay. No hardware purchases or live installation changes have been made.
+
+## Camera selection — direct low-latency streaming
+
+The camera model is still undecided. The Ubuntu ProDesk (i5-4570, 8 GB RAM) will handle license plate recognition locally; the camera only needs to provide sharp, timely video. The current RTSP reader in `gate/video.py` receives video directly, without screen recording, a camera app, or a cloud video relay.
+
+| Specification | Priority / selection guidance |
+|---|---|
+| Local RTSP | Required for the existing live-stream implementation. Verify the exact model/firmware exposes a usable authenticated RTSP stream on the LAN without cloud dependency. |
+| H.264 | Preferred for the existing CPU-based pipeline; confirm the camera can output it, not H.265-only or proprietary formats. |
+| ONVIF | Preferred for discovery/configuration; it is not a substitute for verifying direct RTSP access. |
+| Outdoor protection | IP65 minimum candidate; preferably IP66/IP67 with suitable installation and sealed connectors. |
+| Resolution | Prefer 4–5 MP or higher when useful; usable plate pixel size, lens, exposure and optical quality matter more than the advertised megapixels. |
+| Lens | Prefer adjustable varifocal (e.g. 2.8–12 mm) until the distance, angle and plate-reading zone are measured. A suitable fixed lens is also acceptable. |
+| Day/night readability | Prioritize sharp plates on approaching cars, adjustable exposure/shutter and gain, adjustable IR or suitable lighting, and control of headlight glare. A generic night-vision claim is not proof of usable plates. |
+| Network | Wired Ethernet/PoE preferred for predictable delivery; Wi-Fi acceptable if stable. Check whether PoE injector/switch or a separate power supply is required. |
+| Video configuration | Adjustable frame rate, including 5–10 FPS where supported, bitrate, resolution and keyframe interval; low-latency mode and independent main/substreams are useful. |
+| Storage | microSD optional for backup or event recordings. Continuous recording is not required for recognition; optional server-side clips/snapshots can be retained briefly with an explicit retention policy. |
+| Built-in AI/cloud | Built-in recognition is unnecessary. No mandatory cloud subscription or app running to obtain local video. |
+
+**Suggested shopping search:** `5MP PoE IP camera RTSP ONVIF H264 IP66 varifocal low latency`.
+
+### Before buying and commissioning
+- Check the exact model, datasheet/manual and seller confirmation; reject unsupported assumptions based on a marketing image. Confirm RTSP access, H.264, supported resolution/FPS combinations, power accessories and local/offline operation.
+- Measure the approach distance, mounting angle and desired plate-reading zone before choosing the lens. Test day and night with real moving vehicles; preserve existing gate safety devices.
+- Connect the camera to the same reachable LAN as the ProDesk and configure the RTSP URL privately via `GATE_RTSP_URL`; use `GATE_CROP` for the driveway crop. Never commit stream credentials or personal footage.
+- Run `would_open` simulation only initially. Compare 5 and 10 FPS H.264 streams with the same crop and recognition sample rates; benchmark CPU/memory alongside normal services and Jellyfin transcoding. Tune resolution, bitrate, keyframe interval and exposure based on plate readability and latency.
+- Measure capture-to-recognition delay with a visible timing reference and test camera/network interruption, frozen frames and recovery. Latest-frame decoding avoids a growing application-level inference backlog, but it does not eliminate camera, encoder or network buffering. No guaranteed latency is assumed.
+- Follow `PART1_CONTEXT.md` for independent gate-state verification, dedicated open-only interface, authenticated replay-resistant commands and installer-verified safety before any live gate activation.
+
+### Reusable camera evaluation prompt
+Check whether this camera is suitable for my AI gate project using an Ubuntu HP ProDesk server (i5-4570, 8 GB RAM) for real-time license plate recognition. I need an outdoor IP65/IP66/IP67 camera with direct local RTSP streaming, H.264 encoding, preferably ONVIF support, low latency, preferably 4 MP or higher resolution, good daytime and nighttime license plate visibility, adjustable exposure/shutter speed, configurable FPS and bitrate, preferably a varifocal lens (2.8–12 mm) and Ethernet/PoE connectivity, although Wi-Fi is acceptable. A microSD slot is optional, built-in AI is unnecessary, and the camera must support local streaming without a mandatory cloud subscription. Check the supplied photo, research the exact model, identify missing specifications, and tell me whether it is worth buying.
