@@ -17,6 +17,9 @@ services:
     security_opt:
       - no-new-privileges:true
     read_only: true
+    # The fictional arrival demo creates a disposable SQLite ledger.
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
 secrets:
   dashboard_password:
     file: ./data/dashboard-password
