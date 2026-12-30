@@ -13,6 +13,7 @@ from .activity import Activity
 from .decision import Allowlist, Approach, GateOutput, OpenRequest, PlateRead
 from .video import Video
 from .vision import FastRecognizer, MotionTrigger, crop_image
+from .probe import probe_rtsp
 
 
 def emit(event, **fields):
@@ -170,6 +171,11 @@ def main():
     for command in ("add", "disable"):
         commands.add_parser(command).add_argument("plate")
     commands.add_parser("list")
+    probe = commands.add_parser("probe", help="diagnose GATE_RTSP_URL without loading ALPR")
+    probe.add_argument("--seconds", type=bounded(5, 600), default=30.0,
+                       help="probe duration (5–600 seconds; default: 30)")
+    probe.add_argument("--stall-timeout", type=bounded(2, 30), default=5.0,
+                       help="seconds without frames before reporting an interruption")
     reader = commands.add_parser("run")
     source = reader.add_mutually_exclusive_group(required=True)
     source.add_argument("--file", type=Path)
@@ -197,6 +203,22 @@ def main():
         if args.rtsp and args.scripted_reads:
             parser.error("--scripted-reads is only available for replay")
         args.crop = args.crop or (0, 0, 1, 1)
+
+    if args.command == "probe":
+        source = os.environ.get("GATE_RTSP_URL", "")
+        if not source.startswith(("rtsp://", "rtsps://")):
+            emit("probe_failed", error_class="MissingRtspUrl")
+            return 1
+        try:
+            return probe_rtsp(
+                source,
+                seconds=args.seconds,
+                stall_timeout=args.stall_timeout,
+            )
+        except Exception as exc:
+            # Decoder errors can contain the full URL, including credentials.
+            emit("probe_failed", error_class=type(exc).__name__)
+            return 1
 
     allowlist = Allowlist(args.db)
     try:

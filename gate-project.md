@@ -386,3 +386,18 @@ The private dashboard is deployed and simulation-only. The following are alterna
 6. Check container logs, CPU/RAM, frame freshness and recognition against real day/night footage. Leave the feed running for hours and verify recovery after a camera/network interruption before relying on it.
 
 The go2rtc Xiaomi source needs internet when establishing a session to obtain Xiaomi connection keys, and the camera and go2rtc host must be on the same local network. The RTSP output is H.265 from this camera; whether the i5-4570 can decode it with enough headroom alongside FastALPR is a target-server benchmark, not yet established. The dashboard stack continues to use its existing Compose command without this optional overlay.
+
+
+## RTSP camera probe command — added on review branch
+
+The `ai-car-gate probe` command checks the stream configured in `GATE_RTSP_URL` without constructing FastALPR or loading its model weights. It uses PyAV/FFmpeg with RTSP/TCP, decodes frames for a bounded interval (30 seconds by default), and emits JSON events for the detected codec, decoded width/height, advertised FPS, total decoded frames, average decoded FPS, interruptions/retries, and average CPU cores used by the probe. It never prints the RTSP URL or decoder exception text, so credentials are not included in output.
+
+With the CW700S overlay configured and the bridge paired, run:
+
+```sh
+docker compose -f compose.yaml -f compose.camera.yaml run --rm gate probe --seconds 30
+```
+
+Use `--seconds 60` or another value from 5 to 600 for a longer sample. `--stall-timeout` can be set from 2 to 30 seconds (default 5); a long gap between decoded frames is reported as an interruption. The summary status is `ok` for frames without interruptions, `warning` when frames arrived but an interruption occurred, and `failed` when no video frame could be decoded. Exit codes are 0, 2 and 1 respectively. A clean 30-second probe is an initial connectivity check, not proof of hours-long reliability or adequate plate recognition performance.
+
+Implementation lives in `gate/probe.py`, with the `probe` subcommand registered in `gate/cli.py`. It does not touch gate hardware, the allowlist database, or the physical gate command path.
