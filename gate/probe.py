@@ -1,5 +1,6 @@
-"""Bounded RTSP diagnostics that do not load the ALPR models or print credentials."""
+"""Bounded RTSP diagnostics that do not load ALPR models or print credentials."""
 
+import json
 from time import monotonic, process_time, sleep
 
 
@@ -11,8 +12,12 @@ def _rate(stream):
     return round(value, 3) if value > 0 else None
 
 
+def _emit(event: str, **fields) -> None:
+    print(json.dumps({"event": event, **fields}, separators=(",", ":")), flush=True)
+
+
 def probe_rtsp(source: str, *, seconds: float = 30.0, stall_timeout: float = 5.0) -> int:
-    """Decode a live RTSP feed for a bounded interval and report safe diagnostics.
+    """Decode RTSP for a bounded interval and report safe diagnostics.
 
     Returns 0 for a clean sample, 2 when frames arrived but the stream had
     interruptions, and 1 when no frames could be decoded.
@@ -26,11 +31,8 @@ def probe_rtsp(source: str, *, seconds: float = 30.0, stall_timeout: float = 5.0
     last_frame_at = None
     profiles = set()
 
-    print(
-        '{"event":"probe_started","seconds":%.3f,"stall_timeout":%.3f}' %
-        (seconds, stall_timeout),
-        flush=True,
-    )
+    _emit("probe_started", seconds=round(seconds, 3),
+          stall_timeout=round(stall_timeout, 3))
 
     while monotonic() - started < seconds:
         try:
@@ -54,24 +56,16 @@ def probe_rtsp(source: str, *, seconds: float = 30.0, stall_timeout: float = 5.0
                         break
                     if last_frame_at is not None and now - last_frame_at > stall_timeout:
                         interruptions += 1
-                        print(
-                            '{"event":"probe_interruption","reason":"frame_gap",'
-                            '"gap_seconds":%.3f}' % (now - last_frame_at),
-                            flush=True,
-                        )
+                        _emit("probe_interruption", reason="frame_gap",
+                              gap_seconds=round(now - last_frame_at, 3))
                     last_frame_at = now
                     frame_count += 1
                     width, height = frame.width, frame.height
                     profile = (codec, width, height, nominal_fps)
                     if profile not in profiles:
                         profiles.add(profile)
-                        print(
-                            '{"event":"probe_video","codec":"%s","width":%d,'
-                            '"height":%d,"advertised_fps":%s}' %
-                            (codec, width, height,
-                             "null" if nominal_fps is None else "%.3f" % nominal_fps),
-                            flush=True,
-                        )
+                        _emit("probe_video", codec=codec, width=width, height=height,
+                              advertised_fps=nominal_fps)
                     observed_profile = True
 
                 if monotonic() - started >= seconds:
@@ -79,20 +73,14 @@ def probe_rtsp(source: str, *, seconds: float = 30.0, stall_timeout: float = 5.0
                 interruptions += 1
                 last_frame_at = None
                 reason = "stream_ended" if observed_profile else "no_frames"
-                print(
-                    '{"event":"probe_interruption","reason":"%s"}' % reason,
-                    flush=True,
-                )
+                _emit("probe_interruption", reason=reason)
         except Exception as exc:
             if monotonic() - started >= seconds:
                 break
             interruptions += 1
             last_frame_at = None
-            print(
-                '{"event":"probe_interruption","error_class":"%s"}' %
-                type(exc).__name__,
-                flush=True,
-            )
+            # Decoder exceptions can contain the full URL, including credentials.
+            _emit("probe_interruption", error_class=type(exc).__name__)
 
         remaining = seconds - (monotonic() - started)
         if remaining > 0:
@@ -103,33 +91,25 @@ def probe_rtsp(source: str, *, seconds: float = 30.0, stall_timeout: float = 5.0
     status = "ok" if frame_count and not interruptions else (
         "warning" if frame_count else "failed"
     )
-    print(
-        '{"event":"probe_summary","status":"%s","frames":%d,'
-        '"elapsed_seconds":%.3f,"decoded_fps":%.3f,"interruptions":%d,'
-        '"average_cpu_cores":%.3f,"profiles":%s}' %
-        (
-            status,
-            frame_count,
-            elapsed,
-            frame_count / elapsed,
-            interruptions,
-            cpu_seconds / elapsed,
-            __import__("json").dumps(
-                [
-                    {
-                        "codec": codec,
-                        "width": width,
-                        "height": height,
-                        "advertised_fps": nominal_fps,
-                    }
-                    for codec, width, height, nominal_fps in sorted(
-                        profiles, key=lambda item: (item[0], item[1], item[2])
-                    )
-                ],
-                separators=(",", ":"),
-            ),
-        ),
-        flush=True,
+    _emit(
+        "probe_summary",
+        status=status,
+        frames=frame_count,
+        elapsed_seconds=round(elapsed, 3),
+        decoded_fps=round(frame_count / elapsed, 3),
+        interruptions=interruptions,
+        average_cpu_cores=round(cpu_seconds / elapsed, 3),
+        profiles=[
+            {
+                "codec": codec,
+                "width": width,
+                "height": height,
+                "advertised_fps": nominal_fps,
+            }
+            for codec, width, height, nominal_fps in sorted(
+                profiles, key=lambda item: (item[0], item[1], item[2])
+            )
+        ],
     )
     if not frame_count:
         return 1
