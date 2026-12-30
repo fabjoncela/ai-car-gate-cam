@@ -360,3 +360,29 @@ The private dashboard is deployed and simulation-only. The following are alterna
 - [ ] Benchmark H.265 decode plus FastALPR on the target HP ProDesk 600 G1 (i5-4570, 8 GB) with normal server workloads. Measure frame drops, CPU/RAM, end-to-end delay, plate-read accuracy and day/night behavior on actual gate footage. The server's ability to run the stream smoothly is not yet proven.
 - [ ] Confirm the camera stays aimed at the plate zone; avoid relying on PTZ tracking for plate capture. Confirm actual plate pixel size and motion blur at the vehicle's approach speed.
 - [ ] Keep recognition in simulation/log-only mode until footage, reliability, false matches and safety/position feedback are accepted. Physical gate activation remains disabled.
+
+
+## CW700S go2rtc integration implementation — review branch
+
+**Branch:** `codex/cw700s-go2rtc-integration`. This implements optional camera-stream wiring in source only. It has not been merged, deployed, paired with a camera, or tested on the Ubuntu ProDesk. The physical gate remains simulation-only.
+
+### Added files
+- `compose.camera.yaml`: optional Compose overlay. It runs go2rtc v1.11.0 with host networking for Xiaomi camera transport, loopback-only management API, authenticated RTSP output, and maps `host.docker.internal` into the gate container. It supplies the RTSP URL to the existing gate service; it does not change the Python reader or enable physical actuation.
+- `go2rtc/go2rtc.example.yaml`: first-run template. On first go2rtc start, the overlay copies it into ignored `data/go2rtc/go2rtc.yaml`, where go2rtc can persist the paired account/stream configuration. Keep that generated directory private and untracked.
+- `.env.camera.example`: non-secret variable names and placeholder values. Copy/merge them into the repository's ignored `.env`; replace the password with `openssl rand -hex 24` output before starting. Never commit the real `.env` or generated go2rtc config.
+
+### Setup after the camera is available on the LAN
+1. Copy the sample settings into the ignored `.env`, generate a unique RTSP password, and set a real `GATE_CROP` based on a camera view of the installed approach. The sample full-frame crop only allows startup; it is not a suitable final ALPR crop.
+2. Start only the bridge first:
+   ```sh
+   docker compose -f compose.yaml -f compose.camera.yaml up -d go2rtc
+   ```
+3. Create an SSH tunnel from the computer used for setup to the Ubuntu host: `ssh -L 1984:127.0.0.1:1984 <user>@<server>`. Open `http://127.0.0.1:1984`, use **Add → Xiaomi**, sign in, complete any Xiaomi verification, and load the CW700S. Keep Xiaomi credentials and any generated account token in go2rtc's ignored local config only.
+4. Set the go2rtc stream name to `cw700s` (or change `GO2RTC_STREAM_NAME` in the ignored `.env` to its actual name). Keep go2rtc's RTSP username/password identical to the generated local .env values.
+5. Confirm the RTSP URL with VLC or an FFmpeg probe from the server/LAN and confirm the codec, actual dimensions and moving frames. Then start the recognizer in simulation mode:
+   ```sh
+   docker compose -f compose.yaml -f compose.camera.yaml up -d gate
+   ```
+6. Check container logs, CPU/RAM, frame freshness and recognition against real day/night footage. Leave the feed running for hours and verify recovery after a camera/network interruption before relying on it.
+
+The go2rtc Xiaomi source needs internet when establishing a session to obtain Xiaomi connection keys, and the camera and go2rtc host must be on the same local network. The RTSP output is H.265 from this camera; whether the i5-4570 can decode it with enough headroom alongside FastALPR is a target-server benchmark, not yet established. The dashboard stack continues to use its existing Compose command without this optional overlay.
