@@ -3,10 +3,12 @@ on:
   pull_request:
     paths:
       - 'gate/**'
+      - 'README.md'
       - 'Dockerfile.dashboard'
       - 'compose*.yaml'
       - 'tests/dashboard_container*.py'
       - 'tests/test_dashboard*.py'
+      - 'tests/test_probe.py'
       - '.github/workflows/dashboard-container-smoke.yml'
   workflow_dispatch:
 permissions:
@@ -21,6 +23,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Run dashboard unit and identity fixtures
         run: python -m unittest discover -s tests -p 'test_dashboard*.py' -v
+      - name: Run credential-safe RTSP probe tests
+        run: python -m unittest discover -s tests -p 'test_probe.py' -v
       - name: Prepare ephemeral password and build dashboard
         run: |
           umask 077
@@ -29,6 +33,13 @@ jobs:
           chmod 644 data/dashboard-password
           docker compose -f compose.yaml -f compose.dashboard.yaml config -q
           docker compose -f compose.yaml -f compose.dashboard.yaml up -d --build --no-deps dashboard
+      - name: Validate optional camera compose overlay
+        env:
+          GO2RTC_RTSP_USERNAME: ci_probe
+          GO2RTC_RTSP_PASSWORD: ci_only_not_a_real_secret
+          GO2RTC_STREAM_NAME: cw700s
+          GATE_CROP: 0.0,0.0,1.0,1.0
+        run: docker compose -f compose.yaml -f compose.camera.yaml config -q
       - name: Test authentication, simulation and plate management
         run: python tests/dashboard_container_smoke.py initial
       - name: Recreate dashboard without deleting data
