@@ -1,0 +1,32 @@
+# Optional CW700S camera bridge. Keep using compose.yaml for ordinary dashboard work.
+# Copy .env.camera.example values into the ignored .env before using this overlay.
+services:
+  go2rtc:
+    image: alexxit/go2rtc:1.11.0
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      GO2RTC_RTSP_USERNAME: ${GO2RTC_RTSP_USERNAME:?Set GO2RTC_RTSP_USERNAME in the ignored .env}
+      GO2RTC_RTSP_PASSWORD: ${GO2RTC_RTSP_PASSWORD:?Set GO2RTC_RTSP_PASSWORD in the ignored .env}
+      TZ: ${TZ:-Europe/Tirane}
+    volumes:
+      - ./data/go2rtc:/config
+      - ./go2rtc/go2rtc.example.yaml:/defaults/go2rtc.yaml:ro
+    # Seed a private writable config on first start, then let go2rtc persist
+    # Xiaomi account/session config in the ignored ./data/go2rtc directory.
+    command:
+      - sh
+      - -ec
+      - |
+        if [ ! -s /config/go2rtc.yaml ]; then
+          cp /defaults/go2rtc.yaml /config/go2rtc.yaml
+        fi
+        exec go2rtc -config /config/go2rtc.yaml
+
+  gate:
+    depends_on:
+      - go2rtc
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    environment:
+      GATE_RTSP_URL: rtsp://${GO2RTC_RTSP_USERNAME:?Set GO2RTC_RTSP_USERNAME in the ignored .env}:${GO2RTC_RTSP_PASSWORD:?Set GO2RTC_RTSP_PASSWORD in the ignored .env}@host.docker.internal:8554/${GO2RTC_STREAM_NAME:-cw700s}

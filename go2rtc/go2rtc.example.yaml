@@ -1,0 +1,11 @@
+api:
+  # Reach the setup UI through an SSH tunnel; do not expose the API on the LAN.
+  listen: "127.0.0.1:1984"
+
+rtsp:
+  # RTSP is protected with credentials supplied by the ignored .env file.
+  listen: ":8554"
+  username: "${GO2RTC_RTSP_USERNAME}"
+  password: "${GO2RTC_RTSP_PASSWORD}"
+
+streams: {}
