@@ -331,3 +331,32 @@ The private dashboard is deployed and simulation-only. The following are alterna
 - Require independent fresh verified gate-state feedback (open/closed/moving/unknown), verified directional command support and qualified installer confirmation of installation, photocells, stop/reversal and obstruction protections. With unknown state, stale feedback, uncertain outcome or unsafe conditions, commands must be blocked; no queued/replayed requests or automatic retries.
 - Keep manual controls private to the existing authorized Tailscale route with explicit user action and distinguish a requested operation from confirmed physical state. Preserve all existing controls and safety systems. Do not implement AI-triggered closing or silently substitute an unverified toggle. Any prospective physical command requires supervised commissioning and separate approval.
 - Physical and network gate activation remains disabled. No device requests, commands, physical wiring changes, credentials, or new deployment are part of this documentation checkpoint.
+
+
+## Camera decision update — Xiaomi Outdoor Camera CW700S (2026-12-30)
+
+### Identification and documented specifications
+- The supplied retail-box photo identifies the camera as **Xiaomi Outdoor Camera CW700S**, model **MJSXJ06HL**. go2rtc's Xiaomi model identifier for this model is **isa.camera.700sa**.
+- Xiaomi documents 2560 × 1440 video (4 MP), H.265 encoding, IP66 protection, dual wide/telephoto lenses with hybrid zoom, 2.4 GHz Wi-Fi, wired Ethernet, microSD (8–256 GB) and Xiaomi NAS storage. Xiaomi advertises plate visibility at 30 m; this is not an ALPR accuracy guarantee.
+- Ethernet is RJ45 100 Mbps and **does not support PoE**. Camera power is 12 V / 1 A. The supplied power adapter is not waterproof and must stay indoors or inside an appropriate weatherproof enclosure. Properly seal the camera's cable connections as instructed by Xiaomi.
+- Xiaomi’s published specs/manual do not document native RTSP or ONVIF, H.264 output, or manual shutter/exposure, bitrate and frame-rate controls. Treat those features as unavailable unless verified on the exact firmware.
+- Sources: [Xiaomi product page](https://www.mi.com/global/product/xiaomi-outdoor-camera-cw700s/), [Xiaomi CW700S FAQ](https://www.mi.com/global/support/faq/details/KA-488043/), [go2rtc Xiaomi model list](https://go2rtc.org/internal/xiaomi/DEVICES.html).
+
+### Compatibility with this repository
+- **The current reader accepts a CW700S feed through a bridge.** `gate/video.py` opens a live URL with PyAV/FFmpeg and RTSP/TCP. The CLI reads the address from `GATE_RTSP_URL`; Docker Compose already passes that variable to the gate service. FastALPR receives decoded frames through the existing vision pipeline. No CW700S-specific Python decoder is required if go2rtc produces a usable RTSP stream.
+- The proposed path is: **CW700S → go2rtc Xiaomi source (CS2) → go2rtc local RTSP output → gate service `GATE_RTSP_URL` → FastALPR**. go2rtc lists model `isa.camera.700sa` and supports Xiaomi local-network connections plus RTSP restreaming.
+- This is an integration path, not a completed deployment. The repository currently has no go2rtc service/configuration, no paired Xiaomi account, and no live test from this camera. The gate service still emits simulated `would_open` results; camera integration does not enable physical gate commands.
+
+### Suggested local deployment wiring (not yet applied)
+- Add a pinned go2rtc container to the deployment Compose configuration. go2rtc's documentation recommends host networking for camera transports such as UDP. Keep go2rtc's configuration and Xiaomi account/session material in the already ignored `data/` directory; never commit account credentials or generated config.
+- Configure go2rtc's RTSP listener on port 8554. Keep its management API bound to host loopback (port 1984) and access it only locally or through a controlled SSH tunnel. Pair the Xiaomi account using go2rtc's setup flow and select the CW700S.
+- Because the current `gate` container uses Compose's bridge network while go2rtc would use host networking, map `host.docker.internal:host-gateway` for the gate service and set a private, untracked environment value such as `GATE_RTSP_URL=rtsp://host.docker.internal:8554/cw700s`. Set `GATE_CROP` to the measured plate-reading region. Verify from inside the gate container that the URL is reachable before starting recognition.
+- go2rtc requires internet access when establishing Xiaomi sessions to obtain the required connection keys. It connects to the camera locally on the LAN after setup; it is not Xiaomi's paid cloud-recording feature. Test behavior during internet loss rather than assuming the session stays available indefinitely.
+
+### Acceptance checks before relying on it
+- [ ] Verify the camera is paired in Xiaomi Home and go2rtc discovers it as `isa.camera.700sa` on the same LAN/subnet.
+- [ ] Confirm go2rtc's RTSP output is readable by FFmpeg/PyAV and reports video frames at the desired resolution. A browser black screen alone is inconclusive because browser H.265 support varies; inspect with FFmpeg/VLC as well.
+- [ ] Leave the feed running for several hours and check for frozen frames, disconnect/reconnect behavior, and whether internet loss prevents reconnection. Community reports include successful CW700S feed acquisition as well as go2rtc instability; reliability is not yet established for this installation.
+- [ ] Benchmark H.265 decode plus FastALPR on the target HP ProDesk 600 G1 (i5-4570, 8 GB) with normal server workloads. Measure frame drops, CPU/RAM, end-to-end delay, plate-read accuracy and day/night behavior on actual gate footage. The server's ability to run the stream smoothly is not yet proven.
+- [ ] Confirm the camera stays aimed at the plate zone; avoid relying on PTZ tracking for plate capture. Confirm actual plate pixel size and motion blur at the vehicle's approach speed.
+- [ ] Keep recognition in simulation/log-only mode until footage, reliability, false matches and safety/position feedback are accepted. Physical gate activation remains disabled.
